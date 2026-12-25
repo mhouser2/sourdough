@@ -101,6 +101,7 @@ document.querySelectorAll('[data-unit]').forEach((b) =>
     showTemp('recipeTemp');
     showTemp('doughTemp');
     render();
+    document.dispatchEvent(new Event('unitchange'));
   }));
 
 // Select the old value on tap so typing replaces it.

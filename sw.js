@@ -1,6 +1,6 @@
 // Network first, so updates arrive whenever you're online; cache when offline.
 const CACHE = 'sourdough-v1';
-const FILES = ['./', 'style.css', 'convert.js', 'app.js', 'manifest.webmanifest',
+const FILES = ['./', 'style.css', 'convert.js', 'app.js', 'recipes.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

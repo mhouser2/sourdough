@@ -39,8 +39,13 @@ const Ferment = {
   // Nearest 5 minutes: anything finer would be false precision.
   round: (minutes) => Math.max(5, Math.round(minutes / 5) * 5),
 
+  // Rounded, for estimates.
   format(minutes) {
-    const m = this.round(minutes);
+    return this.exact(this.round(minutes));
+  },
+
+  // As written, for times that come straight from a recipe.
+  exact(m) {
     const h = Math.floor(m / 60);
     const rest = m % 60;
     if (!h) return `${rest} min`;

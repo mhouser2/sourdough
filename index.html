@@ -15,13 +15,19 @@
 <body>
 <main>
   <header>
-    <h1>Fermentation time</h1>
+    <h1 id="title">Fermentation time</h1>
     <div class="units" role="group" aria-label="Temperature unit">
       <button type="button" data-unit="F">°F</button>
       <button type="button" data-unit="C">°C</button>
     </div>
   </header>
 
+  <nav>
+    <a href="#convert" data-tab="convert">Convert</a>
+    <a href="#recipes" data-tab="recipes">Recipes</a>
+  </nav>
+
+  <div id="convertView">
   <form id="form" autocomplete="off">
     <fieldset>
       <legend>The recipe says</legend>
@@ -76,8 +82,12 @@
       <li>jiggles when you shake the bowl</li>
     </ul>
   </section>
+  </div>
+
+  <div id="recipesView" hidden></div>
 </main>
 <script src="convert.js"></script>
 <script src="app.js"></script>
+<script src="recipes.js"></script>
 </body>
 </html>
