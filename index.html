@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sourdough Converter</title>
 <meta name="apple-mobile-web-app-title" content="Sourdough">
-<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1d1b18" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11151c" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
@@ -14,6 +14,7 @@
 </head>
 <body>
 <main>
+  <div id="crumbs" hidden><a href="#recipes">‹ Recipes</a><a id="editLink">Edit</a></div>
   <header>
     <h1 id="title">Fermentation time</h1>
     <div class="units" role="group" aria-label="Temperature unit">
@@ -22,12 +23,15 @@
     </div>
   </header>
 
-  <nav>
-    <a href="#convert" data-tab="convert">Convert</a>
-    <a href="#recipes" data-tab="recipes">Recipes</a>
-  </nav>
-
   <div id="convertView">
+  <section id="result" aria-live="polite">
+    <p class="label">Your fermentation time</p>
+    <p id="time"></p>
+    <p id="range"></p>
+    <p id="ready"></p>
+    <p id="note"></p>
+  </section>
+
   <form id="form" autocomplete="off">
     <fieldset>
       <legend>The recipe says</legend>
@@ -66,26 +70,26 @@
     </fieldset>
   </form>
 
-  <section id="result" aria-live="polite">
-    <p id="time"></p>
-    <p id="range"></p>
-    <p id="ready"></p>
-    <p id="note"></p>
-  </section>
-
-  <section class="cues">
-    <h2>Trust the dough over the clock</h2>
-    <p>Start checking at the early end of the range. Bulk is usually done when the dough:</p>
-    <ul>
-      <li>has clearly risen, by the amount your recipe gives</li>
-      <li>is domed at the edges, with bubbles on top and at the sides</li>
-      <li>jiggles when you shake the bowl</li>
-    </ul>
-  </section>
+  <details class="fold">
+    <summary><span>How to tell it's done</span></summary>
+    <div class="body">
+      <p>Trust the dough over the clock. Start checking at the early end of the range. Bulk is usually done when the dough:</p>
+      <ul>
+        <li>has clearly risen, by the amount your recipe gives</li>
+        <li>is domed at the edges, with bubbles on top and at the sides</li>
+        <li>jiggles when you shake the bowl</li>
+      </ul>
+    </div>
+  </details>
   </div>
 
   <div id="recipesView" hidden></div>
 </main>
+
+<nav>
+  <a href="#convert" data-tab="convert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>Convert</a>
+  <a href="#recipes" data-tab="recipes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 18h15M9 8h6"/></svg>Recipes</a>
+</nav>
 <script src="convert.js"></script>
 <script src="app.js"></script>
 <script src="sync.js"></script>

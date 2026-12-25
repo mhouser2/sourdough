@@ -114,24 +114,35 @@ function timeAndTemp({ minutes, tempF }) {
 
 // ---- List ----
 
+function listItem(r) {
+  const bulk = converted(r.steps.bulk).main;
+  return `<li><a href="#recipe/${r.id}"><strong>${esc(r.name)}</strong>${bulk ? `<span class="muted">Bulk ${bulk}</span>` : ''}</a></li>`;
+}
+
 function renderList() {
   const list = loadRecipes().sort((a, b) => a.name.localeCompare(b.name));
+  const wasOpen = $('storage')?.open;
   $('title').textContent = 'Recipes';
   view.innerHTML = `
     ${list.length
-      ? `<ul class="list">${list.map((r) => `<li><a href="#recipe/${r.id}">${esc(r.name)}</a></li>`).join('')}</ul>`
+      ? `<ul class="list">${list.map(listItem).join('')}</ul>`
       : '<p class="empty">No recipes yet. Add one to see its times at your dough temperature.</p>'}
     <a class="button primary" href="#new">New recipe</a>
-    ${syncSection()}
-    <section class="cues">
-      <h2>Backup</h2>
-      <p>${syncKey() ? 'Optional while syncing: saves a copy as a file.' : 'Without sync, recipes are stored only on this device. Save a backup now and then.'}</p>
-      <div class="buttons">
-        <button type="button" data-act="backup" ${list.length ? '' : 'disabled'}>Save backup</button>
-        <button type="button" data-act="restore">Restore backup</button>
+    <details id="storage" class="fold" ${wasOpen ? 'open' : ''}>
+      <summary><span>Sync and backup</span><span id="syncStatus" class="muted" role="status">${esc(syncMessage || (syncKey() ? '' : 'Off'))}</span></summary>
+      <div class="body">
+        ${syncSection()}
+        <section>
+          <h2>Backup</h2>
+          <p>${syncKey() ? 'Optional while syncing: saves a copy as a file.' : 'Without sync, recipes are stored only on this device. Save a backup now and then.'}</p>
+          <div class="buttons">
+            <button type="button" data-act="backup" ${list.length ? '' : 'disabled'}>Save backup</button>
+            <button type="button" data-act="restore">Restore backup</button>
+          </div>
+          <input id="restoreFile" type="file" accept=".json,application/json" hidden>
+        </section>
       </div>
-      <input id="restoreFile" type="file" accept=".json,application/json" hidden>
-    </section>`;
+    </details>`;
 }
 
 async function backup() {
@@ -183,6 +194,7 @@ function converted(part) {
   const low = Ferment.format(r.low);
   const high = Ferment.format(r.high);
   return {
+    adjusted: true,
     main: `${Ferment.format(r.minutes)} at ${tempText(yours)}`,
     sub: `Recipe: ${asWritten}.${low === high ? '' : ` Likely between ${low} and ${high}.`}${r.status === 'caution' ? ' Rough estimate, so watch the dough closely.' : ''}`,
   };
@@ -204,10 +216,9 @@ function stepList({ steps: s }) {
 }
 
 function renderSteps(recipe) {
-  $('steps').innerHTML = stepList(recipe).map(([title, { main, sub }, notes]) => `
-    <li>
-      <h3>${title}</h3>
-      ${main ? `<p class="main">${main}</p>` : ''}
+  $('steps').innerHTML = stepList(recipe).map(([title, { main, sub, adjusted }, notes]) => `
+    <li${adjusted ? ' class="adjusted"' : ''}>
+      <div class="stepHead"><h3>${title}</h3>${main ? `<p class="main">${main}</p>` : ''}</div>
       ${sub ? `<p class="hint">${sub}</p>` : ''}
       ${notes ? `<p class="notes">${esc(notes)}</p>` : ''}
     </li>`).join('');
@@ -217,6 +228,7 @@ function renderRecipe(id) {
   const r = findRecipe(id);
   if (!r) { location.replace('#recipes'); return; }
   $('title').textContent = r.name;
+  $('editLink').href = `#edit/${r.id}`;
   view.innerHTML = `
     <section class="card">
       <h2>Ingredients</h2>
@@ -236,10 +248,7 @@ function renderRecipe(id) {
       <p class="hint">Bulk and warm proof times adjust to this. Other steps stay as written.</p>
     </section>
     <ol id="steps" class="card"></ol>
-    <div class="buttons">
-      <a class="button" href="#edit/${r.id}">Edit</a>
-      <button type="button" data-act="delete" data-id="${r.id}">Delete</button>
-    </div>`;
+    <button type="button" class="danger" data-act="delete" data-id="${r.id}">Delete recipe</button>`;
   renderSteps(r);
 }
 
@@ -256,29 +265,45 @@ function setDoughTemp() {
 
 let draft = null;
 let editingId = null; // null while adding a new recipe
+let openSteps = []; // steps unfolded in the editor
 
 const tempInput = (path, label) =>
   `<input data-temp="${path}" inputmode="decimal" aria-label="${label}" value="${tempValue(get(draft, path))}">`;
 
-function timeRow(path, title) {
+function timeField(path, title) {
   const m = get(draft, path).minutes;
-  return `<div class="row"><span>Time</span><div class="control" data-time="${path}">
+  return `<div><span class="label">Time</span><div class="control" data-time="${path}">
     <input data-part="h" inputmode="decimal" aria-label="${title} hours" value="${m === null ? '' : Math.floor(m / 60)}"><span>h</span>
     <input data-part="m" inputmode="numeric" aria-label="${title} minutes" value="${m === null ? '' : m % 60}"><span>min</span>
   </div></div>`;
 }
 
-const tempRow = (path, title, label = 'Temperature') =>
-  `<div class="row"><span>${label}</span><div class="control">${tempInput(`${path}.tempF`, `${title} temperature`)}<span>°${state.unit}</span></div></div>`;
+// The time, optional temperature and instructions for one step.
+function stepFields(path, title, tempLabel, notesPath = path) {
+  return `
+    <div class="fields">
+      ${timeField(path, title)}
+      ${tempLabel ? `<div><span class="label">${tempLabel}</span><div class="control">${tempInput(`${path}.tempF`, `${title} temperature`)}<span>°${state.unit}</span></div></div>` : ''}
+    </div>
+    <textarea data-text="${notesPath}.notes" rows="2" placeholder="Instructions" aria-label="${title} instructions">${esc(get(draft, notesPath).notes)}</textarea>`;
+}
 
-const notesRow = (path, title) =>
-  `<textarea data-text="${path}.notes" rows="2" placeholder="Instructions" aria-label="${title} instructions">${esc(get(draft, path).notes)}</textarea>`;
+// What a folded step shows, such as "4 h at 76°F".
+function stepSummary(key) {
+  const s = draft.steps[key];
+  if (key === 'autolyse' && !s.on) return 'Off';
+  if (key === 'proof') return `${s.mode === 'warm' ? 'Warm' : 'Cold'} ${timeAndTemp({ ...s[s.mode], tempF: s[s.mode].minutes === null ? null : s[s.mode].tempF })}`.trim();
+  return (key === 'coldBulk' && s.minutes === null ? '' : timeAndTemp(s)) || 'Not set';
+}
 
-const stepCard = (title, body) => `<fieldset><legend>${title}</legend>${body}</fieldset>`;
+const stepCard = (key, title, body) => `
+  <details class="fold" data-step-key="${key}" ${openSteps.includes(key) ? 'open' : ''}>
+    <summary><span>${title}</span><span class="muted" data-summary="${key}">${stepSummary(key)}</span></summary>
+    <div class="body">${body}</div>
+  </details>`;
 
 function renderEditor() {
   const s = draft.steps;
-  const proof = `steps.proof.${s.proof.mode}`;
   $('title').textContent = editingId ? 'Edit recipe' : 'New recipe';
   view.innerHTML = `
     <form id="editor" autocomplete="off">
@@ -289,38 +314,42 @@ function renderEditor() {
 
       <fieldset>
         <legend>Ingredients</legend>
-        <div class="ingredient muted"><span>Name</span><span>Grams</span><span>°${state.unit}</span><span></span></div>
+        <div class="ingredient label"><span>Name</span><span>Grams</span><span>°${state.unit}</span><span></span></div>
         ${draft.ingredients.map((i, n) => `
           <div class="ingredient">
             <input data-text="ingredients.${n}.name" aria-label="Ingredient ${n + 1} name" value="${esc(i.name)}">
             <input data-num="ingredients.${n}.grams" inputmode="decimal" aria-label="Ingredient ${n + 1} grams" value="${i.grams ?? ''}">
             ${tempInput(`ingredients.${n}.tempF`, `Ingredient ${n + 1} temperature`)}
-            <button type="button" data-act="removeIngredient" data-n="${n}" aria-label="Remove ingredient ${n + 1}">×</button>
+            <button type="button" class="quiet" data-act="removeIngredient" data-n="${n}" aria-label="Remove ingredient ${n + 1}">×</button>
           </div>`).join('')}
-        <button type="button" class="add" data-act="addIngredient">Add ingredient</button>
+        <button type="button" class="quiet add" data-act="addIngredient">+ Add ingredient</button>
         <p class="hint">Temperature is optional, for things like water.</p>
       </fieldset>
 
-      ${stepCard('Autolyse', `
+      <h2>Steps</h2>
+      ${stepCard('autolyse', 'Autolyse', `
         <label class="row"><span>Include an autolyse</span><input type="checkbox" data-act="autolyse" ${s.autolyse.on ? 'checked' : ''}></label>
-        ${s.autolyse.on ? timeRow('steps.autolyse', 'Autolyse') + tempRow('steps.autolyse', 'Autolyse') + notesRow('steps.autolyse', 'Autolyse') : ''}`)}
-      ${stepCard('Mixing', timeRow('steps.mix', 'Mixing') + notesRow('steps.mix', 'Mixing'))}
-      ${stepCard('Bulk fermentation', timeRow('steps.bulk', 'Bulk') + tempRow('steps.bulk', 'Bulk', 'Dough temperature') + notesRow('steps.bulk', 'Bulk')
-        + (s.coldBulk.on ? '' : '<button type="button" class="add" data-act="addColdBulk">Add cold bulk fermentation</button>'))}
-      ${s.coldBulk.on ? stepCard('Cold bulk fermentation', timeRow('steps.coldBulk', 'Cold bulk') + tempRow('steps.coldBulk', 'Cold bulk', 'Fridge temperature') + notesRow('steps.coldBulk', 'Cold bulk')
-        + '<button type="button" class="add" data-act="removeColdBulk">Remove cold bulk</button>') : ''}
-      ${stepCard('Shape', timeRow('steps.shape', 'Shaping') + notesRow('steps.shape', 'Shaping'))}
-      ${stepCard('Proof', `
+        ${s.autolyse.on ? stepFields('steps.autolyse', 'Autolyse', 'Temperature') : ''}`)}
+      ${stepCard('mix', 'Mixing', stepFields('steps.mix', 'Mixing'))}
+      ${stepCard('bulk', 'Bulk fermentation', stepFields('steps.bulk', 'Bulk', 'Dough temp'))}
+      ${s.coldBulk.on
+        ? stepCard('coldBulk', 'Cold bulk', `${stepFields('steps.coldBulk', 'Cold bulk', 'Fridge temp')}
+          <button type="button" class="quiet add" data-act="removeColdBulk">Remove cold bulk</button>`)
+        : '<button type="button" class="quiet add between" data-act="addColdBulk">+ Add cold bulk fermentation</button>'}
+      ${stepCard('shape', 'Shape', stepFields('steps.shape', 'Shaping'))}
+      ${stepCard('proof', 'Proof', `
         <div class="units proof" role="group" aria-label="Proof type">
           ${['warm', 'cold'].map((m) => `<button type="button" data-act="proof" data-mode="${m}" aria-pressed="${s.proof.mode === m}">${m === 'warm' ? 'Warm' : 'Cold'}</button>`).join('')}
         </div>
-        ${timeRow(proof, 'Proof')}${tempRow(proof, 'Proof', s.proof.mode === 'warm' ? 'Dough temperature' : 'Fridge temperature')}${notesRow('steps.proof', 'Proof')}`)}
-      ${stepCard('Bake', timeRow('steps.bake', 'Bake') + tempRow('steps.bake', 'Oven', 'Oven temperature') + notesRow('steps.bake', 'Bake'))}
+        ${stepFields(`steps.proof.${s.proof.mode}`, 'Proof', s.proof.mode === 'warm' ? 'Dough temp' : 'Fridge temp', 'steps.proof')}`)}
+      ${stepCard('bake', 'Bake', stepFields('steps.bake', 'Bake', 'Oven temp'))}
 
-      <p id="editError" role="alert" hidden></p>
-      <div class="buttons">
-        <button type="submit" class="primary">Save recipe</button>
-        <button type="button" data-act="cancel">Cancel</button>
+      <div class="saveBar">
+        <p id="editError" role="alert" hidden></p>
+        <div class="buttons">
+          <button type="button" data-act="cancel">Cancel</button>
+          <button type="submit" class="primary">Save recipe</button>
+        </div>
       </div>
     </form>`;
 }
@@ -345,6 +374,8 @@ function readField(input) {
     const value = n === null || Number.isNaN(n) ? null : temp && state.unit === 'C' ? Ferment.toF(n) : n;
     set(draft, num || temp, value);
   } else return;
+  const key = input.closest('[data-step-key]')?.dataset.stepKey;
+  if (key) view.querySelector(`[data-summary=${key}]`).textContent = stepSummary(key);
   storeDraft();
 }
 
@@ -353,6 +384,7 @@ function saveDraft() {
     input.setAttribute('aria-invalid', 'true');
     $('editError').textContent = message;
     $('editError').hidden = false;
+    if (input.closest('details')) input.closest('details').open = true;
     input.focus();
   };
   view.querySelectorAll('[aria-invalid]').forEach((i) => i.removeAttribute('aria-invalid'));
@@ -374,8 +406,9 @@ function saveDraft() {
 }
 
 // Redraws the editor after its layout changes, keeping the scroll position.
-function redrawEditor(focus) {
+function redrawEditor(focus, unfold) {
   const y = scrollY;
+  openSteps = [...view.querySelectorAll('details[open]')].map((x) => x.dataset.stepKey).concat(unfold);
   storeDraft();
   renderEditor();
   scrollTo(0, y);
@@ -409,10 +442,11 @@ const actions = {
     redrawEditor('[data-act=addIngredient]');
   },
   autolyse(b) { draft.steps.autolyse.on = b.checked; redrawEditor('[data-act=autolyse]'); },
-  addColdBulk() { draft.steps.coldBulk.on = true; redrawEditor('[data-time="steps.coldBulk"] input'); },
+  addColdBulk() { draft.steps.coldBulk.on = true; redrawEditor('[data-time="steps.coldBulk"] input', 'coldBulk'); },
   removeColdBulk() { draft.steps.coldBulk.on = false; redrawEditor('[data-act=addColdBulk]'); },
   proof(b) { draft.steps.proof.mode = b.dataset.mode; redrawEditor(`[data-mode=${b.dataset.mode}]`); },
   cancel() {
+    if (loadDraft(editingId) && !confirm('Discard your changes?')) return;
     dropDraft();
     location.replace(editingId ? `#recipe/${editingId}` : '#recipes');
   },
@@ -453,6 +487,8 @@ function showRoute() {
   const onRecipes = ['recipes', 'recipe', 'new', 'edit'].includes(page);
   $('convertView').hidden = onRecipes;
   view.hidden = !onRecipes;
+  $('crumbs').hidden = page !== 'recipe';
+  document.body.classList.toggle('editing', page === 'new' || page === 'edit');
   document.querySelectorAll('[data-tab]').forEach((a) => {
     if ((a.dataset.tab === 'recipes') === onRecipes) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -468,6 +504,7 @@ function showRoute() {
     if (page === 'edit' && !saved) { location.replace('#recipes'); return; }
     editingId = saved ? saved.id : null;
     const unsaved = loadDraft(editingId);
+    openSteps = saved ? [] : ['bulk'];
     draft = unsaved ? normalize(unsaved) : saved || blankRecipe();
     renderEditor();
   }

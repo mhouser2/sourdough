@@ -134,9 +134,8 @@ function disconnectSync() {
 
 function syncSection() {
   return `
-    <section class="cues">
+    <section>
       <h2>Sync</h2>
-      <p id="syncStatus" role="status">${esc(syncMessage)}</p>
       ${syncKey() ? `
         <div class="buttons">
           <button type="button" data-act="syncNow">Sync now</button>
