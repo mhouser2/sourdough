@@ -79,6 +79,15 @@ const status = () => q('#syncStatus').textContent;
     await device(phone);
     check('deletion reaches the phone', names(), 'Pain à l’ancienne 🍞');
 
+    q('.list a').click(); await wait(50);
+    q('[data-act=startBake]').click(); await settle();
+    check('bake uploaded', JSON.parse(hub.text).bakes.length, 1);
+    const phone2 = { ...localStorage };
+    await device(); await connect('good');
+    await go('bakes');
+    check('bake reaches another device', d.querySelectorAll('.list li').length, 1);
+    await device(phone2);
+
     hub.offline = true;
     await go('new'); await save('Offline loaf');
     await go('recipes');

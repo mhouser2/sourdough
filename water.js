@@ -7,16 +7,24 @@ const targets = {}; // target dough temperature per recipe, until the app closes
 
 const targetFor = (r) => (r.id in targets ? targets[r.id] : r.steps.bulk.tempF);
 
-// Sorts ingredients by name. Anything unknown (salt, seeds) counts as dry, at room temperature.
+function ingredientKind(name) {
+  if (/starter|levain|leaven|poolish/i.test(name)) return 'starter';
+  if (/\bwater\b/i.test(name)) return 'water';
+  if (/flour|\b(rye|spelt|einkorn|emmer|kamut|semolina|whole wheat)\b/i.test(name)) return 'flour';
+  return 'other';
+}
+
+// Anything that isn't water, flour or starter (salt, seeds) counts as dry, at room temperature.
 function waterParts(r) {
   const { roomTemp, flourTemp } = state;
   let water = 0;
   const others = [];
   for (const { name, grams: g, tempF } of r.ingredients) {
     if (!g) continue;
-    if (/starter|levain|leaven|poolish/i.test(name)) others.push({ grams: g, heat: Ferment.HEAT_STARTER, tempF: tempF ?? roomTemp });
-    else if (/\bwater\b/i.test(name)) water += g;
-    else if (/flour/i.test(name)) others.push({ grams: g, heat: Ferment.HEAT_DRY, tempF: flourTemp ?? tempF ?? roomTemp });
+    const kind = ingredientKind(name);
+    if (kind === 'starter') others.push({ grams: g, heat: Ferment.HEAT_STARTER, tempF: tempF ?? roomTemp });
+    else if (kind === 'water') water += g;
+    else if (kind === 'flour') others.push({ grams: g, heat: Ferment.HEAT_DRY, tempF: flourTemp ?? tempF ?? roomTemp });
     else others.push({ grams: g, heat: Ferment.HEAT_DRY, tempF: tempF ?? roomTemp });
   }
   return { water, others };

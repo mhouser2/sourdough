@@ -2,9 +2,12 @@
 // Temperatures are always °F and times are always minutes.
 const Ferment = {
   // How many times faster fermentation runs per 18°F (10°C) of warming.
+  // Past bakes can adjust this and K, the dough's overall time against the recipe's.
+  DEFAULT_Q: 2.5,
   Q: 2.5,
-  Q_LOW: 2,
-  Q_HIGH: 3,
+  K: 1,
+  get Q_LOW() { return this.Q * 0.8; },
+  get Q_HIGH() { return this.Q * 1.2; },
 
   // Outside MIN..MAX we give no number; outside GOOD_MIN..GOOD_MAX we warn.
   MIN_F: 50,
@@ -16,7 +19,37 @@ const Ferment = {
   toF: (c) => c * 1.8 + 32,
 
   scale(minutes, fromF, toF, q) {
-    return minutes * Math.pow(q, (fromF - toF) / 18);
+    return minutes * this.K * Math.pow(q, (fromF - toF) / 18);
+  },
+
+  // Temperatures that apply to a step: the one at its start, then each later reading.
+  points(start, readings, until) {
+    const sorted = [...readings].sort((a, b) => a.at - b.at);
+    const before = sorted.filter((r) => r.at <= start).pop() ?? sorted[0];
+    return [{ at: start, tempF: before.tempF }, ...sorted.filter((r) => r.at > start && r.at <= until)];
+  },
+
+  // Clock time (ms) a step finishes. Between two readings the dough is taken to
+  // drift evenly; after the last one it stays put.
+  finish(minutes, fromF, points, q) {
+    let done = 0;
+    for (let i = 1; i < points.length; i++) {
+      const mean = (points[i].tempF + points[i - 1].tempF) / 2;
+      done += (points[i].at - points[i - 1].at) / 60000 / this.scale(minutes, fromF, mean, q);
+    }
+    const last = points[points.length - 1];
+    return last.at + (1 - done) * this.scale(minutes, fromF, last.tempF, q) * 60000;
+  },
+
+  // How far below the recipe's temperature the dough was on average, in units of 18°F.
+  offset(fromF, points, end) {
+    const all = [...points, { at: end, tempF: points[points.length - 1].tempF }];
+    let speed = 0;
+    for (let i = 1; i < all.length; i++) {
+      const mean = (all[i].tempF + all[i - 1].tempF) / 2;
+      speed += (all[i].at - all[i - 1].at) * Math.pow(this.DEFAULT_Q, (mean - fromF) / 18);
+    }
+    return -Math.log(speed / (end - points[0].at)) / Math.log(this.DEFAULT_Q);
   },
 
   // Returns { status: 'ok' | 'caution' | 'cold' | 'hot', minutes, low, high }.

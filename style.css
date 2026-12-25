@@ -110,6 +110,7 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 
 #storage { margin-top: 24px; }
 table { width: 100%; border-collapse: collapse; }
 td { padding: 5px 0; vertical-align: top; overflow-wrap: anywhere; }
+td + td { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 td:last-child { padding-left: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #steps { list-style: none; padding: 0 16px; }
 #steps li { padding: 14px 0; }
@@ -123,10 +124,11 @@ td:last-child { padding-left: 12px; text-align: right; white-space: nowrap; font
 #editor h2 { margin: 20px 0 8px; }
 .fields { display: flex; justify-content: space-between; gap: 12px; }
 .fields .control { margin-top: 4px; }
-.ingredient { clear: both; display: grid; grid-template-columns: minmax(0, 1fr) 64px 56px 44px; gap: 6px; align-items: center; padding-top: 8px; }
+.ingredient { clear: both; display: grid; grid-template-columns: minmax(0, 1fr) 58px 50px 34px; gap: 5px; align-items: center; padding-top: 8px; }
 .ingredient.label span:nth-child(n+2) { text-align: center; }
 .ingredient input { width: 100%; }
-.ingredient input:first-child { padding: 0 12px; text-align: left; }
+.ingredient button { min-width: 0; }
+.ingredient input:first-child { padding: 0 8px; text-align: left; }
 .saveBar {
   position: fixed; inset: auto 0 0; padding: 10px 16px calc(env(safe-area-inset-bottom) + 10px);
   background: var(--card); border-top: 1px solid var(--line);
@@ -139,3 +141,26 @@ td:last-child { padding-left: 12px; text-align: right; white-space: nowrap; font
 .waterFields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .waterFields .control { margin-top: 4px; }
 #waterNote { margin-bottom: 12px; }
+
+/* Scaling and planning */
+.scale { margin-top: 12px; border-top: 1px solid var(--line); }
+.card .row.scale { padding-top: 12px; }
+.card .row + .row { padding-top: 8px; }
+.weight { width: 84px; }
+.full { width: 100%; margin-bottom: 10px; }
+.wideButton { padding: 0 12px; }
+input[type="datetime-local"] { width: 100%; min-width: 0; -webkit-appearance: none; appearance: none; }
+.planNote { margin: 12px 0 4px; }
+.lidOff { margin: 16px 0 8px; }
+.buttons .danger { width: auto; margin: 0; }
+
+/* Bakes */
+.hero { margin-bottom: 10px; padding: 16px; border-radius: 14px; background: var(--hero); color: var(--on-hero); }
+.hero .label { color: var(--hero-muted); font-size: 16px; }
+.big { font-size: 40px; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; }
+.hero button { width: 100%; margin-top: 14px; border: 0; background: #fff; color: #1d3f73; font-weight: 600; }
+.done h3, .done .main { color: var(--muted); font-weight: 400; }
+.after { margin: 0 16px 14px; }
+.rating { margin-top: 8px; }
+.rating button { flex: 1; }
+#recipesView > h2 { margin: 16px 0 8px; }

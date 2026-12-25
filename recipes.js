@@ -17,8 +17,6 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 
 // Puts anything recipe-like (saved data, drafts, backup files) into the full shape.
 function normalize(raw) {
-  const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
-  const str = (v) => (typeof v === 'string' ? v : '');
   const part = (p) => ({ minutes: num(p?.minutes), tempF: num(p?.tempF) });
   const step = (p) => ({ ...part(p), notes: str(p?.notes) });
   const s = raw?.steps ?? {};
@@ -26,6 +24,7 @@ function normalize(raw) {
     id: /^[a-z0-9]+$/.test(str(raw?.id)) ? raw.id : newId(),
     updatedAt: num(raw?.updatedAt) ?? 0,
     name: str(raw?.name),
+    loaves: num(raw?.loaves) || 1,
     ingredients: (Array.isArray(raw?.ingredients) ? raw.ingredients : [])
       .map((i) => ({ name: str(i?.name), grams: num(i?.grams), tempF: num(i?.tempF) })),
     steps: {
@@ -40,7 +39,7 @@ function normalize(raw) {
         cold: part(s.proof?.cold),
         notes: str(s.proof?.notes),
       },
-      bake: step(s.bake),
+      bake: { ...step(s.bake), lidOff: part(s.bake?.lidOff) }, // lidOff: optional second stage
     },
   };
 }
@@ -50,21 +49,21 @@ const blankRecipe = () => normalize({
   steps: { coldBulk: { tempF: FRIDGE_F }, proof: { cold: { tempF: FRIDGE_F } } },
 });
 
-function loadRecipes() {
+function loadList(key, clean) {
   let text = null;
   try {
-    text = localStorage.getItem('recipes');
-    return text ? JSON.parse(text).map(normalize) : [];
+    text = localStorage.getItem(key);
+    return text ? JSON.parse(text).map(clean) : [];
   } catch {
     // Unreadable data: set it aside so the next save can't destroy it.
-    try { if (text) localStorage.setItem('recipes-unreadable', text); } catch { /* storage off */ }
+    try { if (text) localStorage.setItem(`${key}-unreadable`, text); } catch { /* storage off */ }
     return [];
   }
 }
 
-function saveRecipes(list) {
+function saveList(key, list) {
   try {
-    localStorage.setItem('recipes', JSON.stringify(list));
+    localStorage.setItem(key, JSON.stringify(list));
     navigator.storage?.persist?.().catch(() => {});
     return true;
   } catch {
@@ -72,6 +71,9 @@ function saveRecipes(list) {
     return false;
   }
 }
+
+const loadRecipes = () => loadList('recipes', normalize);
+const saveRecipes = (list) => saveList('recipes', list);
 
 // Deletions are remembered as { id: time } so syncing can't bring a recipe back.
 const cleanDeleted = (raw) => Object.fromEntries(Object.entries(raw ?? {})
@@ -147,7 +149,7 @@ function renderList() {
 
 async function backup() {
   const name = `sourdough-recipes-${new Date().toLocaleDateString('en-CA')}.json`;
-  const file = new File([JSON.stringify({ recipes: loadRecipes() }, null, 2)], name, { type: 'application/json' });
+  const file = new File([JSON.stringify({ recipes: loadRecipes(), bakes: loadBakes() }, null, 2)], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return; } catch (e) {
       if (e.name === 'AbortError') return;
@@ -161,19 +163,23 @@ async function backup() {
 }
 
 async function restore(file) {
-  let incoming;
+  let recipes;
+  let bakes;
   try {
-    incoming = JSON.parse(await file.text()).recipes.map(normalize).filter((r) => r.name)
-      .map((r) => ({ ...r, updatedAt: Date.now() }));
+    const data = JSON.parse(await file.text());
+    const fresh = (item) => ({ ...item, updatedAt: Date.now() });
+    recipes = data.recipes.map(normalize).filter((r) => r.name).map(fresh);
+    bakes = (data.bakes ?? []).map(normalizeBake).filter((b) => b.steps.length).map(fresh);
   } catch {
     alert("That file isn't a recipe backup.");
     return;
   }
-  const current = loadRecipes();
-  const ids = new Set(incoming.map((r) => r.id));
-  const replaced = current.filter((r) => ids.has(r.id)).length;
-  if (replaced && !confirm(`${replaced} of your saved recipes will be replaced by the backup's version. Continue?`)) return;
-  if (saveRecipes([...current.filter((r) => !ids.has(r.id)), ...incoming])) {
+  const ids = new Set([...recipes, ...bakes].map((x) => x.id));
+  const known = [...loadRecipes(), ...loadBakes()].filter((x) => ids.has(x.id)).length;
+  if (known && !confirm(`${known} of your saved recipes and bakes will be replaced by the backup's version. Continue?`)) return;
+  const others = (list) => list.filter((x) => !ids.has(x.id));
+  if (saveBakes([...others(loadBakes()), ...bakes]) && saveRecipes([...others(loadRecipes()), ...recipes])) {
+    applyCalibration();
     renderList();
     sync();
   }
@@ -188,7 +194,7 @@ function converted(part) {
   if (!minutes) return { main: asWritten };
   if (tempF === null) return { main: asWritten, sub: 'Add a temperature to this step to convert the time.' };
   const yours = state.doughTemp;
-  if (!Number.isFinite(yours) || yours === tempF) return { main: asWritten };
+  if (!Number.isFinite(yours) || (yours === tempF && Ferment.K === 1)) return { main: asWritten };
   const r = Ferment.convert(minutes, tempF, yours);
   if (!r.minutes) return { main: asWritten, sub: `Not converted: no reliable estimate from ${tempText(tempF)} to ${tempText(yours)}.` };
   const low = Ferment.format(r.low);
@@ -200,28 +206,36 @@ function converted(part) {
   };
 }
 
-function stepList({ steps: s }) {
-  const plain = (p) => ({ main: timeAndTemp(p) });
+// The steps a recipe actually uses, in order. Warm steps depend on dough temperature.
+function recipeSteps({ steps: s }) {
+  const { lidOff } = s.bake;
+  const step = (key, title, part, notes, warm = false) =>
+    ({ key, title, minutes: part.minutes, tempF: part.tempF, notes, warm });
   return [
-    s.autolyse.on && ['Autolyse', plain(s.autolyse), s.autolyse.notes],
-    ['Mixing', plain(s.mix), s.mix.notes],
-    ['Bulk fermentation', converted(s.bulk), s.bulk.notes],
-    s.coldBulk.on && ['Cold bulk fermentation', plain(s.coldBulk), s.coldBulk.notes],
-    ['Shape', plain(s.shape), s.shape.notes],
+    s.autolyse.on && step('autolyse', 'Autolyse', s.autolyse, s.autolyse.notes),
+    step('mix', 'Mixing', s.mix, s.mix.notes),
+    step('bulk', 'Bulk fermentation', s.bulk, s.bulk.notes, true),
+    s.coldBulk.on && step('coldBulk', 'Cold bulk fermentation', s.coldBulk, s.coldBulk.notes),
+    step('shape', 'Shape', s.shape, s.shape.notes),
     s.proof.mode === 'warm'
-      ? ['Warm proof', converted(s.proof.warm), s.proof.notes]
-      : ['Cold proof', plain(s.proof.cold), s.proof.notes],
-    ['Bake', plain(s.bake), s.bake.notes],
+      ? step('proof', 'Warm proof', s.proof.warm, s.proof.notes, true)
+      : step('proof', 'Cold proof', s.proof.cold, s.proof.notes),
+    step('bake', lidOff.minutes ? 'Bake, lid on' : 'Bake', s.bake, s.bake.notes),
+    lidOff.minutes && step('lidOff', 'Bake, lid off', { ...lidOff, tempF: lidOff.tempF ?? s.bake.tempF }, ''),
   ].filter(Boolean);
 }
 
 function renderSteps(recipe) {
-  $('steps').innerHTML = stepList(recipe).map(([title, { main, sub, adjusted }, notes]) => `
+  $('steps').innerHTML = recipeSteps(recipe).map((step) => {
+    const { title, notes } = step;
+    const { main, sub, adjusted } = step.warm ? converted(step) : { main: timeAndTemp(step) };
+    return `
     <li${adjusted ? ' class="adjusted"' : ''}>
       <div class="stepHead"><h3>${title}</h3>${main ? `<p class="main">${main}</p>` : ''}</div>
       ${sub ? `<p class="hint">${sub}</p>` : ''}
       ${notes ? `<p class="notes">${esc(notes)}</p>` : ''}
-    </li>`).join('');
+    </li>`;
+  }).join('');
 }
 
 function renderRecipe(id) {
@@ -232,9 +246,8 @@ function renderRecipe(id) {
   view.innerHTML = `
     <section class="card">
       <h2>Ingredients</h2>
-      ${r.ingredients.length ? `<table>${r.ingredients.map((i) => `
-        <tr><td>${esc(i.name)}${i.tempF === null ? '' : ` <span class="muted">at ${tempText(i.tempF)}</span>`}</td>
-        <td>${i.grams === null ? '' : grams(i.grams)}</td></tr>`).join('')}</table>` : '<p class="muted">None added.</p>'}
+      <div id="ingredientTable">${ingredientTable(r)}</div>
+      ${scaleControls(r)}
     </section>
     ${waterCard(r)}
     <section class="card">
@@ -249,9 +262,15 @@ function renderRecipe(id) {
       <p class="hint">Bulk and warm proof times adjust to this. Other steps stay as written.</p>
     </section>
     <ol id="steps" class="card"></ol>
-    <button type="button" class="danger" data-act="delete" data-id="${r.id}">Delete recipe</button>`;
+    <button type="button" class="primary full" data-act="startBake" data-id="${r.id}">Start bake</button>
+    ${planCard()}
+    <div class="buttons">
+      <button type="button" data-act="duplicate" data-id="${r.id}">Duplicate</button>
+      <button type="button" class="danger" data-act="delete" data-id="${r.id}">Delete recipe</button>
+    </div>`;
   showWater(r);
   renderSteps(r);
+  showPlan(r);
 }
 
 // The dough temperature is shared with the Convert tab.
@@ -260,7 +279,9 @@ function setDoughTemp() {
   state.doughTemp = state.unit === 'C' ? Ferment.toF(n) : n;
   showTemp('doughTemp');
   render();
-  renderSteps(findRecipe(route().id));
+  const r = findRecipe(route().id);
+  renderSteps(r);
+  showPlan(r);
 }
 
 // ---- Editor ----
@@ -282,19 +303,22 @@ function timeField(path, title) {
 
 // The time, optional temperature and instructions for one step.
 function stepFields(path, title, tempLabel, notesPath = path) {
-  return `
+  return `${timeAndTempFields(path, title, tempLabel)}
+    <textarea data-text="${notesPath}.notes" rows="2" placeholder="Instructions" aria-label="${title} instructions">${esc(get(draft, notesPath).notes)}</textarea>`;
+}
+
+const timeAndTempFields = (path, title, tempLabel) => `
     <div class="fields">
       ${timeField(path, title)}
       ${tempLabel ? `<div><span class="label">${tempLabel}</span><div class="control">${tempInput(`${path}.tempF`, `${title} temperature`)}<span>°${state.unit}</span></div></div>` : ''}
-    </div>
-    <textarea data-text="${notesPath}.notes" rows="2" placeholder="Instructions" aria-label="${title} instructions">${esc(get(draft, notesPath).notes)}</textarea>`;
-}
+    </div>`;
 
 // What a folded step shows, such as "4 h at 76°F".
 function stepSummary(key) {
   const s = draft.steps[key];
   if (key === 'autolyse' && !s.on) return 'Off';
   if (key === 'proof') return `${s.mode === 'warm' ? 'Warm' : 'Cold'} ${timeAndTemp({ ...s[s.mode], tempF: s[s.mode].minutes === null ? null : s[s.mode].tempF })}`.trim();
+  if (key === 'bake' && s.lidOff.minutes) return timeAndTemp({ ...s, minutes: (s.minutes ?? 0) + s.lidOff.minutes });
   return (key === 'coldBulk' && s.minutes === null ? '' : timeAndTemp(s)) || 'Not set';
 }
 
@@ -312,6 +336,7 @@ function renderEditor() {
       <fieldset>
         <legend><label for="recipeName">Recipe name</label></legend>
         <input id="recipeName" class="wide" data-text="name" value="${esc(draft.name)}">
+        <label class="row"><span>Makes how many loaves?</span><input data-num="loaves" inputmode="decimal" aria-label="Loaves" value="${draft.loaves ?? ''}"></label>
       </fieldset>
 
       <fieldset>
@@ -344,7 +369,10 @@ function renderEditor() {
           ${['warm', 'cold'].map((m) => `<button type="button" data-act="proof" data-mode="${m}" aria-pressed="${s.proof.mode === m}">${m === 'warm' ? 'Warm' : 'Cold'}</button>`).join('')}
         </div>
         ${stepFields(`steps.proof.${s.proof.mode}`, 'Proof', s.proof.mode === 'warm' ? 'Dough temp' : 'Fridge temp', 'steps.proof')}`)}
-      ${stepCard('bake', 'Bake', stepFields('steps.bake', 'Bake', 'Oven temp'))}
+      ${stepCard('bake', 'Bake', `
+        ${stepFields('steps.bake', 'Bake', 'Oven temp')}
+        <h3 class="lidOff">Then, lid off (optional)</h3>
+        ${timeAndTempFields('steps.bake.lidOff', 'Lid off', 'Oven temp')}`)}
 
       <div class="saveBar">
         <p id="editError" role="alert" hidden></p>
@@ -420,6 +448,16 @@ function redrawEditor(focus, unfold) {
 // ---- Events ----
 
 const actions = {
+  ...bakeActions,
+  fewerLoaves: () => changeLoaves(-1),
+  moreLoaves: () => changeLoaves(1),
+  duplicate(b) {
+    const r = findRecipe(b.dataset.id);
+    const copy = { ...r, id: newId(), name: `${r.name} (copy)`, updatedAt: Date.now() };
+    if (!saveRecipes([...loadRecipes(), copy])) return;
+    location.hash = `#edit/${copy.id}`;
+    sync();
+  },
   backup,
   connect: connectSync,
   disconnect: disconnectSync,
@@ -467,10 +505,18 @@ view.addEventListener('click', (e) => {
 });
 view.addEventListener('input', (e) => {
   if (e.target.id === 'myTemp') setDoughTemp();
+  else if (e.target.dataset.scale) readScale(e.target);
+  else if (e.target.id === 'readyBy') {
+    state.readyBy = e.target.value;
+    render(); // also remembers it
+    showPlan(findRecipe(route().id));
+  } else if (e.target.id === 'bakeNotes') updateBake(route().id, (b) => { b.notes = e.target.value; });
   else if (e.target.dataset.water) readWater(e.target);
   else if (e.target.closest('#editor')) readField(e.target);
 });
 view.addEventListener('change', (e) => {
+  if (e.target.id === 'stepStart') changeStepStart(e.target.value);
+  if (e.target.id === 'bakeNotes') sync();
   if (e.target.id === 'restoreFile' && e.target.files[0]) {
     restore(e.target.files[0]);
     e.target.value = '';
@@ -485,23 +531,30 @@ function route() {
   return { page: page || 'convert', id };
 }
 
+const TABS = { recipes: 'recipes', recipe: 'recipes', new: 'recipes', edit: 'recipes', bakes: 'bakes', bake: 'bakes' };
+
 function showRoute() {
   const { page, id } = route();
-  const onRecipes = ['recipes', 'recipe', 'new', 'edit'].includes(page);
-  $('convertView').hidden = onRecipes;
-  view.hidden = !onRecipes;
-  $('crumbs').hidden = page !== 'recipe';
+  const tab = TABS[page] ?? 'convert';
+  $('convertView').hidden = tab !== 'convert';
+  view.hidden = tab === 'convert';
+  $('crumbs').hidden = page !== 'recipe' && page !== 'bake';
+  $('backLink').href = `#${tab}`;
+  $('backLink').textContent = tab === 'bakes' ? '‹ Bakes' : '‹ Recipes';
+  $('editLink').hidden = page !== 'recipe';
   document.body.classList.toggle('editing', page === 'new' || page === 'edit');
   document.querySelectorAll('[data-tab]').forEach((a) => {
-    if ((a.dataset.tab === 'recipes') === onRecipes) a.setAttribute('aria-current', 'page');
+    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
 
-  if (!onRecipes) {
+  if (tab === 'convert') {
     $('title').textContent = 'Fermentation time';
     view.innerHTML = '';
   } else if (page === 'recipe') renderRecipe(id);
   else if (page === 'recipes') renderList();
+  else if (page === 'bakes') renderBakes();
+  else if (page === 'bake') renderBake(id);
   else {
     const saved = page === 'edit' ? findRecipe(id) : null;
     if (page === 'edit' && !saved) { location.replace('#recipes'); return; }
@@ -516,18 +569,25 @@ function showRoute() {
 // Shows recipes that arrived from another device, without disturbing typing.
 function refreshAfterSync() {
   const { page, id } = route();
+  applyCalibration();
   if (page === 'recipes') renderList();
-  if (page === 'recipe' && !document.activeElement?.matches('input')) renderRecipe(id);
+  if (page === 'bakes') renderBakes();
+  if (document.activeElement?.matches('input, textarea')) return;
+  if (page === 'recipe') renderRecipe(id);
+  if (page === 'bake') renderBake(id);
 }
 
 addEventListener('hashchange', () => { showRoute(); scrollTo(0, 0); });
 document.addEventListener('unitchange', () => {
   const { page, id } = route();
   if (page === 'recipe') renderRecipe(id);
+  if (page === 'bakes') renderBakes();
+  if (page === 'bake') renderBake(id);
   if (page === 'new' || page === 'edit') redrawEditor();
 });
+applyCalibration();
 showRoute();
 
 sync();
 addEventListener('online', sync);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshLive(); sync(); } });

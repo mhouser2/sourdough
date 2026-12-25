@@ -8,6 +8,10 @@ try {
   Object.assign(state, JSON.parse(localStorage.getItem(STORE)) || {});
 } catch { /* storage unavailable or corrupt: use the defaults */ }
 
+// Clean values from saved data and backup files.
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+const str = (v) => (typeof v === 'string' ? v : '');
+
 // Blank or invalid text becomes NaN. Commas are accepted as decimal points.
 function number(text) {
   const t = String(text).trim().replace(',', '.');
@@ -59,7 +63,7 @@ function render() {
       const low = Ferment.format(r.low);
       const high = Ferment.format(r.high);
       out.time = Ferment.format(r.minutes);
-      out.range = low === high ? 'About the same as the recipe' : `Likely between ${low} and ${high}`;
+      out.range = low === high ? (Ferment.K === 1 ? 'About the same as the recipe' : 'Tuned to your past bakes') : `Likely between ${low} and ${high}`;
       const [h, m] = $('start').value.split(':').map(Number);
       if ($('start').value) out.ready = `Ready around ${clock(h * 60 + m, r.minutes)}`;
       if (r.status === 'caution') {
@@ -82,6 +86,7 @@ $('form').addEventListener('input', (e) => {
   const id = e.target.id;
   if (id === 'hours' || id === 'mins') state[id] = e.target.value;
   if (id === 'recipeTemp' || id === 'doughTemp') readTemp(id);
+  if (id === 'start') state.start = { text: e.target.value, setAt: Date.now() };
   render();
 });
 
@@ -109,8 +114,18 @@ document.querySelectorAll('[data-unit]').forEach((b) =>
 document.querySelectorAll('input[inputmode]').forEach((i) =>
   i.addEventListener('focus', () => i.select()));
 
-const now = new Date();
-$('start').value = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+function currentClock() {
+  const now = new Date();
+  return [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+}
+$('startNow').addEventListener('click', () => {
+  $('start').value = currentClock();
+  state.start = { text: $('start').value, setAt: Date.now() };
+  render();
+});
+
+// A start time you set is kept for a day, so reopening the app doesn't lose it.
+$('start').value = Date.now() - state.start?.setAt < 24 * 3600000 ? state.start.text : currentClock();
 $('hours').value = state.hours;
 $('mins').value = state.mins;
 showTemp('recipeTemp');

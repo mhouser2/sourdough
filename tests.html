@@ -20,6 +20,8 @@ check('caution when cool', Ferment.convert(240, 76, 60).status, 'caution');
 const warm = Ferment.convert(240, 70, 78);
 check('range ordered when warmer', warm.low < warm.minutes && warm.minutes < warm.high, true);
 
+const pts = Ferment.points(0, [{ at: 0, tempF: 76 }], 0);
+check('tracking a steady dough matches the converter', Math.round(Ferment.finish(240, 70, pts, 2.5) / 60000), Math.round(Ferment.convert(240, 70, 76).minutes));
 const flour = (tempF) => [{ grams: 500, heat: Ferment.HEAT_DRY, tempF }];
 check('water: all the same temperature', Ferment.waterTemp(75, 0, 350, flour(75)), 75);
 check('water: cold flour needs warmer water', Ferment.waterTemp(76, 0, 400, flour(68)), 80);

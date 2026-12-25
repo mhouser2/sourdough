@@ -14,7 +14,7 @@
 </head>
 <body>
 <main>
-  <div id="crumbs" hidden><a href="#recipes">‹ Recipes</a><a id="editLink">Edit</a></div>
+  <div id="crumbs" hidden><a id="backLink"></a><a id="editLink">Edit</a></div>
   <header>
     <h1 id="title">Fermentation time</h1>
     <div class="units" role="group" aria-label="Temperature unit">
@@ -64,7 +64,7 @@
       </div>
       <div class="row">
         <label for="start">Started at</label>
-        <div class="control"><input id="start" type="time"></div>
+        <div class="control"><input id="start" type="time"><button type="button" id="startNow" class="wideButton">Now</button></div>
       </div>
       <p class="hint">Measure the dough itself if you can. It can differ from the room by several degrees.</p>
     </fieldset>
@@ -89,11 +89,14 @@
 <nav>
   <a href="#convert" data-tab="convert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>Convert</a>
   <a href="#recipes" data-tab="recipes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 18h15M9 8h6"/></svg>Recipes</a>
+  <a href="#bakes" data-tab="bakes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14v-6a4 4 0 0 0 1-7.5C18 4 15 4 12 4S6 4 4 5.5A4 4 0 0 0 5 13zM9.5 8v4M14.5 8v4"/></svg>Bakes</a>
 </nav>
 <script src="convert.js"></script>
 <script src="app.js"></script>
 <script src="water.js"></script>
 <script src="sync.js"></script>
+<script src="scale.js"></script>
+<script src="bakes.js"></script>
 <script src="recipes.js"></script>
 </body>
 </html>

@@ -11,20 +11,26 @@ const syncKey = () => {
 
 class AccessError extends Error {}
 
-// Combines two copies: for each recipe the latest edit or deletion wins.
+// Combines two copies: for each recipe or bake the latest edit or
+// deletion wins. On a tie b wins, so pass this device's copy as b.
 function merge(a, b) {
   const deleted = { ...a.deleted };
   for (const [id, time] of Object.entries(b.deleted)) deleted[id] = Math.max(time, deleted[id] ?? 0);
-  const newest = new Map();
-  for (const r of [...a.recipes, ...b.recipes]) {
-    const other = newest.get(r.id);
-    if (!other || r.updatedAt > other.updatedAt) newest.set(r.id, r);
-  }
-  const recipes = [...newest.values()]
-    .filter((r) => !(deleted[r.id] >= r.updatedAt))
-    .sort((x, y) => (x.id < y.id ? -1 : 1));
-  for (const r of recipes) delete deleted[r.id];
-  return { recipes, deleted: Object.fromEntries(Object.entries(deleted).sort()) };
+  const combine = (key) => {
+    const newest = new Map();
+    for (const item of [...a[key], ...b[key]]) {
+      const other = newest.get(item.id);
+      if (!other || item.updatedAt >= other.updatedAt) newest.set(item.id, item);
+    }
+    const kept = [...newest.values()]
+      .filter((item) => !(deleted[item.id] >= item.updatedAt))
+      .sort((x, y) => (x.id < y.id ? -1 : 1));
+    for (const item of kept) delete deleted[item.id];
+    return kept;
+  };
+  const recipes = combine('recipes');
+  const bakes = combine('bakes');
+  return { recipes, bakes, deleted: Object.fromEntries(Object.entries(deleted).sort()) };
 }
 
 const pack = (data) => JSON.stringify(data, null, 2);
@@ -61,16 +67,16 @@ async function syncOnce(key) {
     let remote;
     try {
       const raw = JSON.parse(fromBase64(content));
-      remote = { recipes: raw.recipes.map(normalize), deleted: cleanDeleted(raw.deleted) };
+      remote = { recipes: raw.recipes.map(normalize), bakes: (raw.bakes ?? []).map(normalizeBake), deleted: cleanDeleted(raw.deleted) };
     } catch {
       throw new Error("The synced file on GitHub isn't readable, so nothing was changed.");
     }
 
-    const local = { recipes: loadRecipes(), deleted: loadDeleted() };
+    const local = { recipes: loadRecipes(), bakes: loadBakes(), deleted: loadDeleted() };
     const merged = merge(remote, local);
     const changed = pack(merged) !== pack(merge(local, local));
-    if (changed && !(saveDeleted(merged.deleted) && saveRecipes(merged.recipes))) {
-      throw new Error("Couldn't save synced recipes on this device.");
+    if (changed && !(saveDeleted(merged.deleted) && saveBakes(merged.bakes) && saveRecipes(merged.recipes))) {
+      throw new Error("Couldn't save synced data on this device.");
     }
     if (pack(merged) === pack(remote)) return changed;
 
