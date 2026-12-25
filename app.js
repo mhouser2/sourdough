@@ -2,7 +2,8 @@ const $ = (id) => document.getElementById(id);
 const STORE = 'converter';
 
 // Temperatures are kept in °F so switching units back and forth never drifts.
-const state = { unit: 'F', hours: '4', mins: '0', recipeTemp: 76, doughTemp: 70 };
+const state = { unit: 'F', hours: '4', mins: '0', recipeTemp: 76, doughTemp: 70,
+  roomTemp: null, flourTemp: null, mixRise: 0 };
 try {
   Object.assign(state, JSON.parse(localStorage.getItem(STORE)) || {});
 } catch { /* storage unavailable or corrupt: use the defaults */ }

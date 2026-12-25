@@ -236,6 +236,7 @@ function renderRecipe(id) {
         <tr><td>${esc(i.name)}${i.tempF === null ? '' : ` <span class="muted">at ${tempText(i.tempF)}</span>`}</td>
         <td>${i.grams === null ? '' : grams(i.grams)}</td></tr>`).join('')}</table>` : '<p class="muted">None added.</p>'}
     </section>
+    ${waterCard(r)}
     <section class="card">
       <div class="row">
         <label for="myTemp"><strong>Your dough</strong></label>
@@ -249,6 +250,7 @@ function renderRecipe(id) {
     </section>
     <ol id="steps" class="card"></ol>
     <button type="button" class="danger" data-act="delete" data-id="${r.id}">Delete recipe</button>`;
+  showWater(r);
   renderSteps(r);
 }
 
@@ -465,6 +467,7 @@ view.addEventListener('click', (e) => {
 });
 view.addEventListener('input', (e) => {
   if (e.target.id === 'myTemp') setDoughTemp();
+  else if (e.target.dataset.water) readWater(e.target);
   else if (e.target.closest('#editor')) readField(e.target);
 });
 view.addEventListener('change', (e) => {
@@ -514,7 +517,7 @@ function showRoute() {
 function refreshAfterSync() {
   const { page, id } = route();
   if (page === 'recipes') renderList();
-  if (page === 'recipe' && document.activeElement?.id !== 'myTemp') renderRecipe(id);
+  if (page === 'recipe' && !document.activeElement?.matches('input')) renderRecipe(id);
 }
 
 addEventListener('hashchange', () => { showRoute(); scrollTo(0, 0); });

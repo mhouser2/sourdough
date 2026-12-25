@@ -36,6 +36,18 @@ const Ferment = {
     };
   },
 
+  // Heat held per gram, compared with water. Starter assumes equal flour and water.
+  HEAT_DRY: 0.4,
+  HEAT_STARTER: 0.7,
+
+  // Water temperature that brings the mixed dough to target. Mixing itself adds
+  // `rise` degrees. others: [{ grams, heat, tempF }] for everything but the water.
+  waterTemp(target, rise, waterGrams, others) {
+    const mixed = target - rise;
+    const needed = others.reduce((sum, o) => sum + o.grams * o.heat * (mixed - o.tempF), 0);
+    return mixed + needed / waterGrams;
+  },
+
   // Nearest 5 minutes: anything finer would be false precision.
   round: (minutes) => Math.max(5, Math.round(minutes / 5) * 5),
 

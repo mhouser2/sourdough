@@ -133,3 +133,9 @@ td:last-child { padding-left: 12px; text-align: right; white-space: nowrap; font
 }
 .saveBar > * { max-width: 448px; margin: 0 auto; }
 #editError { margin-bottom: 8px; font-weight: 600; color: var(--danger); }
+
+/* Water temperature */
+.answer { flex: 1; text-align: right; font-size: 20px; font-weight: 700; color: var(--accent); }
+.waterFields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.waterFields .control { margin-top: 4px; }
+#waterNote { margin-bottom: 12px; }
