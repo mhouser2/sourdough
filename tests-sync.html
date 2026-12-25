@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Sync tests</title>
+<!-- Uses a pretend GitHub, never the real one. Serve the folder, then open tests-sync.html -->
+<pre id="log">running</pre>
+<iframe id="app" width="390" height="844"></iframe>
+<script>
+const lines = [];
+const check = (name, got, want = true) =>
+  lines.push(`${got === want ? 'PASS' : 'FAIL'} ${name}${got === want ? '' : `: got "${got}", want "${want}"`}`);
+const frame = document.getElementById('app');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const enc = (t) => btoa(unescape(encodeURIComponent(t)));
+const dec = (t) => decodeURIComponent(escape(atob(t)));
+const hub = { text: '{"recipes":[],"deleted":{}}', sha: 1, offline: false, puts: 0, beforePut: null };
+let w, d;
+async function fakeFetch(url, o) {
+  if (hub.offline) throw new TypeError('offline');
+  const reply = (status, body = {}) => new Response(JSON.stringify(body), { status });
+  if (!url.startsWith('https://api.github.com/')) throw new Error('unexpected ' + url);
+  if (o.headers.Authorization !== 'Bearer good') return reply(401);
+  if (o.method !== 'PUT') return reply(200, { content: enc(hub.text).replace(/(.{60})/g, '$1\n'), sha: String(hub.sha) });
+  if (hub.beforePut) { const f = hub.beforePut; hub.beforePut = null; f(); }
+  const body = JSON.parse(o.body);
+  if (body.sha !== String(hub.sha)) return reply(409);
+  hub.text = dec(body.content); hub.sha++; hub.puts++;
+  return reply(200);
+}
+// A fresh device: nothing stored, so nothing syncs before the pretend GitHub is in place.
+const device = async (store = {}) => {
+  localStorage.clear();
+  const { 'github-key': key, ...rest } = store;
+  Object.assign(localStorage, rest);
+  await new Promise((r) => { frame.onload = r; frame.src = `index.html?${Math.random()}#recipes`; });
+  w = frame.contentWindow; d = frame.contentDocument;
+  w.confirm = () => true; w.alert = () => {}; w.fetch = fakeFetch;
+  if (key) { localStorage.setItem('github-key', key); w.dispatchEvent(new w.Event('online')); await settle(); }
+};
+const settle = async () => {
+  await wait(30);
+  for (let i = 0; i < 100 && w.eval('syncing'); i++) await wait(20);
+  await wait(60);
+};
+const q = (s) => d.querySelector(s);
+const connect = async (key) => { q('#syncKey').value = key; q('[data-act=connect]').click(); await settle(); };
+const type = (s, v) => { q(s).value = v; q(s).dispatchEvent(new w.Event('input', { bubbles: true })); };
+const go = async (h) => { w.location.hash = h; await wait(50); };
+const save = async (name) => { type('#recipeName', name); q('#editor button[type=submit]').click(); await settle(); };
+const names = () => [...d.querySelectorAll('.list li')].map((l) => l.textContent).join(',');
+const hubNames = () => JSON.parse(hub.text).recipes.map((r) => r.name).sort().join(',');
+const status = () => q('#syncStatus').textContent;
+
+(async () => {
+  const saved = { ...localStorage };
+  try {
+    await device();
+    await go('new'); await save('Before sync');
+    await go('recipes');
+    await connect('bad');
+    check('bad key explained', /rejected the key/.test(status()));
+    check('bad key not kept', localStorage.getItem('github-key'), null);
+    await connect('good');
+    check('connected', /^Synced at/.test(status()));
+    check('existing recipes uploaded', hubNames(), 'Before sync');
+    check('list fits 390px', d.documentElement.scrollWidth <= 390);
+    await go('new'); await save('Pain à l’ancienne 🍞');
+    check('new recipe uploaded, accents intact', hubNames(), 'Before sync,Pain à l’ancienne 🍞');
+    const puts = hub.puts;
+    await go('recipes'); q('[data-act=syncNow]').click(); await settle();
+    check('no upload when nothing changed', hub.puts, puts);
+    const phone = { ...localStorage };
+
+    await device(); await connect('good');
+    check('new device gets everything', names(), 'Before sync,Pain à l’ancienne 🍞');
+    check('receiving does not upload', hub.puts, puts);
+    q('.list a').click(); await wait(50);
+    q('[data-act=delete]').click(); await settle();
+    check('deletion uploaded', hubNames(), 'Pain à l’ancienne 🍞');
+
+    await device(phone);
+    check('deletion reaches the phone', names(), 'Pain à l’ancienne 🍞');
+
+    hub.offline = true;
+    await go('new'); await save('Offline loaf');
+    await go('recipes');
+    check('offline explained', /reach GitHub/.test(status()));
+    check('offline recipe kept', names(), 'Offline loaf,Pain à l’ancienne 🍞');
+    check('key kept while offline', localStorage.getItem('github-key'), 'good');
+    hub.offline = false;
+    hub.beforePut = () => {
+      const x = JSON.parse(hub.text);
+      x.recipes.push({ ...x.recipes[0], id: 'other', name: 'Other device', updatedAt: Date.now() });
+      hub.text = JSON.stringify(x); hub.sha++;
+    };
+    w.dispatchEvent(new w.Event('online')); await settle();
+    check('simultaneous saves are both kept', hubNames(), 'Offline loaf,Other device,Pain à l’ancienne 🍞');
+    check('and shown', names(), 'Offline loaf,Other device,Pain à l’ancienne 🍞');
+
+    const good = hub.text;
+    hub.text = 'not json';
+    q('[data-act=syncNow]').click(); await settle();
+    check('damaged file is left alone', hub.text, 'not json');
+    check('recipes kept despite damaged file', names(), 'Offline loaf,Other device,Pain à l’ancienne 🍞');
+    hub.text = good;
+    q('[data-act=disconnect]').click(); await wait(50);
+    check('disconnect keeps recipes', d.querySelectorAll('.list li').length, 3);
+    check('disconnect removes key', localStorage.getItem('github-key'), null);
+  } catch (e) { lines.push(`FAIL crashed: ${e.stack}`); }
+  localStorage.clear();
+  Object.assign(localStorage, saved);
+  const fails = lines.filter((l) => l.startsWith('FAIL')).length;
+  document.getElementById('log').textContent = lines.join('\n') + `\n${lines.length - fails} passed, ${fails} failed`;
+})();
+</script>

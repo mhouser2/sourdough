@@ -24,6 +24,7 @@ function normalize(raw) {
   const s = raw?.steps ?? {};
   return {
     id: /^[a-z0-9]+$/.test(str(raw?.id)) ? raw.id : newId(),
+    updatedAt: num(raw?.updatedAt) ?? 0,
     name: str(raw?.name),
     ingredients: (Array.isArray(raw?.ingredients) ? raw.ingredients : [])
       .map((i) => ({ name: str(i?.name), grams: num(i?.grams), tempF: num(i?.tempF) })),
@@ -72,6 +73,16 @@ function saveRecipes(list) {
   }
 }
 
+// Deletions are remembered as { id: time } so syncing can't bring a recipe back.
+const cleanDeleted = (raw) => Object.fromEntries(Object.entries(raw ?? {})
+  .filter(([id, time]) => /^[a-z0-9]+$/.test(id) && Number.isFinite(time)));
+function loadDeleted() {
+  try { return cleanDeleted(JSON.parse(localStorage.getItem('deleted'))); } catch { return {}; }
+}
+function saveDeleted(deleted) {
+  try { localStorage.setItem('deleted', JSON.stringify(deleted)); return true; } catch { return false; }
+}
+
 const findRecipe = (id) => loadRecipes().find((r) => r.id === id);
 
 // Unsaved edits are kept, because iOS can close the app when you switch away.
@@ -111,9 +122,10 @@ function renderList() {
       ? `<ul class="list">${list.map((r) => `<li><a href="#recipe/${r.id}">${esc(r.name)}</a></li>`).join('')}</ul>`
       : '<p class="empty">No recipes yet. Add one to see its times at your dough temperature.</p>'}
     <a class="button primary" href="#new">New recipe</a>
+    ${syncSection()}
     <section class="cues">
       <h2>Backup</h2>
-      <p>Recipes are stored only on this device. Save a backup now and then.</p>
+      <p>${syncKey() ? 'Optional while syncing: saves a copy as a file.' : 'Without sync, recipes are stored only on this device. Save a backup now and then.'}</p>
       <div class="buttons">
         <button type="button" data-act="backup" ${list.length ? '' : 'disabled'}>Save backup</button>
         <button type="button" data-act="restore">Restore backup</button>
@@ -140,7 +152,8 @@ async function backup() {
 async function restore(file) {
   let incoming;
   try {
-    incoming = JSON.parse(await file.text()).recipes.map(normalize).filter((r) => r.name);
+    incoming = JSON.parse(await file.text()).recipes.map(normalize).filter((r) => r.name)
+      .map((r) => ({ ...r, updatedAt: Date.now() }));
   } catch {
     alert("That file isn't a recipe backup.");
     return;
@@ -149,7 +162,10 @@ async function restore(file) {
   const ids = new Set(incoming.map((r) => r.id));
   const replaced = current.filter((r) => ids.has(r.id)).length;
   if (replaced && !confirm(`${replaced} of your saved recipes will be replaced by the backup's version. Continue?`)) return;
-  if (saveRecipes([...current.filter((r) => !ids.has(r.id)), ...incoming])) renderList();
+  if (saveRecipes([...current.filter((r) => !ids.has(r.id)), ...incoming])) {
+    renderList();
+    sync();
+  }
 }
 
 // ---- Recipe page ----
@@ -347,12 +363,14 @@ function saveDraft() {
 
   const recipe = normalize({
     ...draft,
+    updatedAt: Date.now(),
     name: draft.name.trim(),
     ingredients: draft.ingredients.filter((i) => i.name.trim() || i.grams !== null || i.tempF !== null),
   });
   if (!saveRecipes([...loadRecipes().filter((r) => r.id !== recipe.id), recipe])) return;
   dropDraft();
   location.replace(`#recipe/${recipe.id}`);
+  sync();
 }
 
 // Redraws the editor after its layout changes, keeping the scroll position.
@@ -368,13 +386,19 @@ function redrawEditor(focus) {
 
 const actions = {
   backup,
+  connect: connectSync,
+  disconnect: disconnectSync,
+  syncNow: sync,
   restore: () => $('restoreFile').click(),
   cooler: () => nudge(-1),
   warmer: () => nudge(1),
   delete(b) {
     const r = findRecipe(b.dataset.id);
     if (!r || !confirm(`Delete "${r.name}"? This can't be undone.`)) return;
-    if (saveRecipes(loadRecipes().filter((x) => x.id !== r.id))) location.replace('#recipes');
+    if (!saveRecipes(loadRecipes().filter((x) => x.id !== r.id))) return;
+    saveDeleted({ ...loadDeleted(), [r.id]: Date.now() });
+    location.replace('#recipes');
+    sync();
   },
   addIngredient() {
     draft.ingredients.push({ name: '', grams: null, tempF: null });
@@ -449,6 +473,13 @@ function showRoute() {
   }
 }
 
+// Shows recipes that arrived from another device, without disturbing typing.
+function refreshAfterSync() {
+  const { page, id } = route();
+  if (page === 'recipes') renderList();
+  if (page === 'recipe' && document.activeElement?.id !== 'myTemp') renderRecipe(id);
+}
+
 addEventListener('hashchange', () => { showRoute(); scrollTo(0, 0); });
 document.addEventListener('unitchange', () => {
   const { page, id } = route();
@@ -456,3 +487,7 @@ document.addEventListener('unitchange', () => {
   if (page === 'new' || page === 'edit') redrawEditor();
 });
 showRoute();
+
+sync();
+addEventListener('online', sync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
