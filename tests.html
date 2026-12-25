@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>Tests</title>
+<!-- Run "python -m http.server" in this folder, then open localhost:8000/tests.html -->
+<pre id="log">running</pre>
+<iframe id="app" width="390" height="844"></iframe>
+<script src="convert.js"></script>
+<script>
+const lines = [];
+const check = (name, got, want) =>
+  lines.push(`${got === want ? 'PASS' : 'FAIL'} ${name}${got === want ? '' : `: got "${got}", want "${want}"`}`);
+const conv = (m, a, b) => Ferment.format(Ferment.convert(m, a, b).minutes);
+
+check('4h 76F to 70F', conv(240, 76, 70), '5 h 25 min');
+check('same temperature', conv(240, 76, 76), '4 h');
+check('18F colder is Q times longer', conv(100, 82, 64), '4 h 10 min');
+check('rounding carries into the hour', Ferment.format(118), '2 h');
+check('fridge refused', Ferment.convert(240, 76, 38).status, 'cold');
+check('hot refused', Ferment.convert(240, 76, 95).status, 'hot');
+check('caution when cool', Ferment.convert(240, 76, 60).status, 'caution');
+const warm = Ferment.convert(240, 70, 78);
+check('range ordered when warmer', warm.low < warm.minutes && warm.minutes < warm.high, true);
+
+const saved = localStorage.getItem('converter');
+localStorage.removeItem('converter');
+const frame = document.getElementById('app');
+frame.onload = () => {
+  frame.onload = null;
+  const d = frame.contentDocument;
+  const text = (id) => d.getElementById(id).textContent;
+  const type = (id, v) => {
+    d.getElementById(id).value = v;
+    d.getElementById(id).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const unit = (u) => d.querySelector(`[data-unit=${u}]`).click();
+  check('page default', text('time'), '5 h 25 min');
+  check('page range', text('range'), 'Likely between 5 h and 5 h 45 min');
+  type('start', '22:00');
+  check('crosses midnight', /3:25.*the next day/.test(text('ready')), true);
+  unit('C');
+  check('C display', d.getElementById('recipeTemp').value, '24.4');
+  check('C same answer', text('time'), '5 h 25 min');
+  unit('F');
+  check('unit round trip', d.getElementById('recipeTemp').value, '76');
+  d.querySelector('[data-for=doughTemp][data-step="1"]').click();
+  check('plus button', d.getElementById('doughTemp').value, '71');
+  type('doughTemp', '');
+  check('blank input', text('note'), 'Enter a time and both temperatures.');
+  type('doughTemp', '38');
+  check('fridge shows no time', d.getElementById('time').hidden, true);
+  type('doughTemp', '76'); type('hours', '1,5');
+  check('comma decimal', text('time'), '1 h 30 min');
+  check('fits 390px', d.documentElement.scrollWidth <= 390, true);
+  if (saved === null) localStorage.removeItem('converter'); else localStorage.setItem('converter', saved);
+  const fails = lines.filter((l) => l.startsWith('FAIL')).length;
+  document.getElementById('log').textContent = lines.join('\n') + `\n${lines.length - fails} passed, ${fails} failed`;
+};
+frame.src = 'index.html';
+</script>

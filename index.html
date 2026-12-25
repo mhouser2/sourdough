@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sourdough Converter</title>
+<meta name="apple-mobile-web-app-title" content="Sourdough">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1b18" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Fermentation time</h1>
+    <div class="units" role="group" aria-label="Temperature unit">
+      <button type="button" data-unit="F">°F</button>
+      <button type="button" data-unit="C">°C</button>
+    </div>
+  </header>
+
+  <form id="form" autocomplete="off">
+    <fieldset>
+      <legend>The recipe says</legend>
+      <div class="row">
+        <span>Time</span>
+        <div class="control">
+          <input id="hours" inputmode="decimal" aria-label="Recipe hours"><span>h</span>
+          <input id="mins" inputmode="numeric" aria-label="Recipe minutes"><span>min</span>
+        </div>
+      </div>
+      <div class="row">
+        <label for="recipeTemp">Temperature</label>
+        <div class="control">
+          <button type="button" data-step="-1" data-for="recipeTemp" aria-label="Lower recipe temperature">−</button>
+          <input id="recipeTemp" inputmode="decimal">
+          <button type="button" data-step="1" data-for="recipeTemp" aria-label="Raise recipe temperature">+</button>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Your dough</legend>
+      <div class="row">
+        <label for="doughTemp">Temperature</label>
+        <div class="control">
+          <button type="button" data-step="-1" data-for="doughTemp" aria-label="Lower dough temperature">−</button>
+          <input id="doughTemp" inputmode="decimal">
+          <button type="button" data-step="1" data-for="doughTemp" aria-label="Raise dough temperature">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <label for="start">Started at</label>
+        <div class="control"><input id="start" type="time"></div>
+      </div>
+      <p class="hint">Measure the dough itself if you can. It can differ from the room by several degrees.</p>
+    </fieldset>
+  </form>
+
+  <section id="result" aria-live="polite">
+    <p id="time"></p>
+    <p id="range"></p>
+    <p id="ready"></p>
+    <p id="note"></p>
+  </section>
+
+  <section class="cues">
+    <h2>Trust the dough over the clock</h2>
+    <p>Start checking at the early end of the range. Bulk is usually done when the dough:</p>
+    <ul>
+      <li>has clearly risen, by the amount your recipe gives</li>
+      <li>is domed at the edges, with bubbles on top and at the sides</li>
+      <li>jiggles when you shake the bowl</li>
+    </ul>
+  </section>
+</main>
+<script src="convert.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
