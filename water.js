@@ -91,4 +91,6 @@ function readWater(input) {
   else state[key] = value;
   render(); // also remembers the values
   showWater(r);
+  renderSteps(r); // the levain's time depends on the room
+  showPlan(r);
 }

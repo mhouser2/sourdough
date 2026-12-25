@@ -17,7 +17,7 @@ function normalizeBake(raw) {
       warm: s?.warm === true, notes: str(s?.notes), doneAt: num(s?.doneAt),
     })),
     temps: (Array.isArray(raw?.temps) ? raw.temps : [])
-      .map((t) => ({ at: num(t?.at), tempF: num(t?.tempF) }))
+      .map((t) => ({ at: num(t?.at), tempF: num(t?.tempF), levain: t?.levain === true }))
       .filter((t) => t.at !== null && t.tempF !== null),
     rating: ['under', 'right', 'over'].includes(raw?.rating) ? raw.rating : '',
     notes: str(raw?.notes),
@@ -60,11 +60,12 @@ function stepMinutes(step, doughF) {
   return Ferment.convert(step.minutes, step.tempF, doughF).minutes ?? step.minutes;
 }
 
-function schedule(steps, start, doughF) {
+// tempOf(step) gives the temperature to assume for a step.
+function schedule(steps, start, tempOf) {
   let t = start;
   return steps.map((step) => {
     const from = t;
-    t += (stepMinutes(step, doughF) ?? 0) * MINUTE;
+    t += (stepMinutes(step, tempOf(step)) ?? 0) * MINUTE;
     return { ...step, start: from, end: t };
   });
 }
@@ -73,15 +74,18 @@ function schedule(steps, start, doughF) {
 
 const currentIndex = (b) => b.steps.findIndex((s) => s.doneAt === null);
 const stepStart = (b, i) => (i > 0 ? b.steps[i - 1].doneAt : b.startedAt);
-const latestTemp = (b) => (b.temps.length ? b.temps[b.temps.length - 1].tempF : NaN);
+// Levain and dough are measured separately.
+const readings = (b, step) => b.temps.filter((t) => t.levain === (step.key === 'levain'));
+const latestTemp = (b, step) => readings(b, step).at(-1)?.tempF ?? NaN;
 
 // Returns { eta, low, high, outside }; eta is null when there is no estimate.
 function estimate(b, i) {
   const step = b.steps[i];
   const start = stepStart(b, i);
+  const temps = readings(b, step);
   if (!step.minutes) return { eta: null };
-  if (!step.warm || step.tempF === null || !b.temps.length) return { eta: start + step.minutes * MINUTE };
-  const points = Ferment.points(start, b.temps, Date.now());
+  if (!step.warm || step.tempF === null || !temps.length) return { eta: start + step.minutes * MINUTE };
+  const points = Ferment.points(start, temps, Date.now());
   if ([step, ...points].some((p) => p.tempF < Ferment.MIN_F || p.tempF > Ferment.MAX_F)) return { eta: null, outside: true };
   const at = (q) => Ferment.finish(step.minutes, step.tempF, points, q);
   const ends = [at(Ferment.Q_LOW), at(Ferment.Q_HIGH)];
@@ -104,11 +108,11 @@ function calibration(bakes) {
   for (const b of bakes) {
     const i = b.steps.findIndex((s) => s.key === 'bulk');
     const step = b.steps[i];
-    if (b.rating !== 'right' || !step?.doneAt || !step.minutes || step.tempF === null || !b.temps.length) continue;
+    if (b.rating !== 'right' || !step?.doneAt || !step.minutes || step.tempF === null || !readings(b, step).length) continue;
     const start = stepStart(b, i);
     const actual = (step.doneAt - start) / MINUTE;
     const y = Math.log(actual / step.minutes);
-    const x = Ferment.offset(step.tempF, Ferment.points(start, b.temps, step.doneAt), step.doneAt);
+    const x = Ferment.offset(step.tempF, Ferment.points(start, readings(b, step), step.doneAt), step.doneAt);
     if (!(actual > 0) || !Number.isFinite(x) || Math.abs(y - x * Math.log(Ferment.DEFAULT_Q)) > Math.log(2.5)) continue;
     n++;
     aa += NOISE; ab += x * NOISE; bb += x * x * NOISE;
@@ -194,7 +198,7 @@ function liveHtml(b) {
         <button type="button" data-act="stepDone">${i === b.steps.length - 1 ? 'Finish bake' : `Done, next: ${esc(b.steps[i + 1].title)}`}</button>
       </section>`;
   }
-  const upcoming = i < 0 ? [] : schedule(b.steps.slice(i + 1), next, latestTemp(b));
+  const upcoming = i < 0 ? [] : schedule(b.steps.slice(i + 1), next, (s) => latestTemp(b, s));
   const rows = b.steps.map((s, n) => {
     const time = s.doneAt !== null ? span(stepStart(b, n), s.doneAt)
       : n === i ? 'Now' : `around ${about(upcoming[n - i - 1].start)}`;
@@ -228,21 +232,23 @@ function renderBake(id) {
   const active = i >= 0;
   const needsTemp = active && b.steps.slice(i).some((s) => s.warm);
   const inBulk = active && b.steps[i].warm;
+  const inLevain = active && b.steps[i].key === 'levain';
+  const temps = readings(b, { key: inLevain ? 'levain' : '' });
   $('title').textContent = b.name;
   view.innerHTML = `
     <div id="live"></div>
     ${needsTemp ? `
       <section class="card">
         <div class="row">
-          <label for="reading"><strong>Dough temperature</strong></label>
+          <label for="reading"><strong>${inLevain ? 'Levain' : 'Dough'} temperature</strong></label>
           <div class="control">
-            <input id="reading" inputmode="decimal" value="${tempValue(latestTemp(b))}"><span>°${state.unit}</span>
+            <input id="reading" inputmode="decimal" value="${tempValue(temps.at(-1)?.tempF ?? null)}"><span>°${state.unit}</span>
             <button type="button" class="wideButton" data-act="addReading">Update</button>
           </div>
         </div>
         <p class="hint">${inBulk ? 'Measure now and then. The finish time counts what has already happened at each temperature.' : 'Measure after mixing, and update it if it drifts.'}</p>
       </section>` : ''}
-    ${b.temps.length > 1 ? `<p class="hint after">Readings: ${b.temps.map((t) => `${tempText(t.tempF)} at ${when(t.at)}`).join(', ')}</p>` : ''}
+    ${temps.length > 1 ? `<p class="hint after">Readings: ${temps.map((t) => `${tempText(t.tempF)} at ${when(t.at)}`).join(', ')}</p>` : ''}
     ${active ? `
       <section class="card">
         <div class="row">
@@ -292,7 +298,10 @@ function startBake(recipe) {
     startedAt: now,
     ingredients: recipe.ingredients.map((i) => ({ name: i.name, grams: i.grams === null ? null : i.grams * factor })),
     steps: recipeSteps(recipe),
-    temps: [{ at: now, tempF: state.doughTemp }],
+    temps: [
+      { at: now, tempF: state.doughTemp },
+      { at: now, tempF: warmTemp({ key: 'levain' }), levain: true },
+    ],
   });
   if (!saveBakes([...loadBakes(), bake])) return;
   location.hash = `#bake/${bake.id}`;
@@ -332,10 +341,14 @@ const bakeActions = {
   addReading() {
     const n = number($('reading').value);
     const f = state.unit === 'C' ? Ferment.toF(n) : n;
-    if (!(f >= 32 && f <= 120)) { alert('Enter the dough temperature first.'); return; }
-    state.doughTemp = f;
-    showTemp('doughTemp');
-    changeBake((b) => b.temps.push({ at: Date.now(), tempF: f }));
+    if (!(f >= 32 && f <= 120)) { alert('Enter a temperature first.'); return; }
+    const b = findBake(route().id);
+    const levain = b.steps[currentIndex(b)].key === 'levain';
+    if (!levain) {
+      state.doughTemp = f;
+      showTemp('doughTemp');
+    }
+    changeBake((x) => x.temps.push({ at: Date.now(), tempF: f, levain }));
   },
   rate: (button) => changeBake((b) => {
     b.rating = b.rating === button.dataset.rating ? '' : button.dataset.rating;

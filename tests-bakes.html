@@ -139,6 +139,39 @@ const recipe = { id: 'r1', name: 'Loaf', updatedAt: 1, loaves: 2,
     check('two recipes', JSON.parse(localStorage.getItem('recipes')).length, 2);
     fits('editor');
 
+    // Levain: first step, follows the room, and is measured apart from the dough.
+    localStorage.setItem('bakes', '[]');
+    w.eval('applyCalibration()');
+    await go('new');
+    check('levain is the first step in the editor', q('[data-step-key]').dataset.stepKey, 'levain');
+    type('#recipeName', 'Levain loaf');
+    type('[data-num="ingredients.0.grams"]', '500');
+    for (const [k, v] of [['starter', 20], ['flour', 50], ['water', 50]]) type(`[data-num="steps.levain.${k}"]`, String(v));
+    type('[data-time="steps.levain"] [data-part=h]', '5');
+    type('[data-temp="steps.levain.tempF"]', '78');
+    type('[data-time="steps.bulk"] [data-part=h]', '4');
+    type('[data-temp="steps.bulk.tempF"]', '76');
+    fits('levain editor');
+    q('#editor button[type=submit]').click(); await wait(50);
+    type('#myTemp', '76');
+    type('[data-water=roomTemp]', '69'); // 9°F cooler: 5 h x sqrt(2.5) = 7 h 54 min
+    check('levain follows the room', /^Feed levain ?7 h 55 min at 69°F/.test(text('#steps')));
+    check('bulk still follows the dough', /Bulk fermentation ?4 h at 76°F/.test(text('#steps')));
+    await act('moreLoaves');
+    check('levain amounts scale', /Mix 40 g starter, 100 g flour, 100 g water/.test(text('#steps')));
+    now = new Date(2030, 0, 7, 8, 0).getTime();
+    await act('startBake');
+    check('bake starts with the levain', text('.hero .label') + text('.hero .big'), 'Feed levain3:55 PM');
+    check('later bulk uses dough temperature', /Bulk fermentation ?around 3:55 PM.*Shape ?around 7:55 PM/.test(text('#steps')));
+    minutes(60);
+    type('#reading', '72');
+    await act('addReading');
+    check('levain reading leaves dough alone', w.eval('state.doughTemp'), 76);
+    minutes(300);
+    await act('stepDone');
+    check('dough reading is separate', q('#reading').value, '76');
+    await go('recipes');
+
     await go('convert');
     type('#start', '06:30');
     now = Date.now();

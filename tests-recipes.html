@@ -60,7 +60,7 @@ const fits = (name) => check(`${name} fits 390px`, d.documentElement.scrollWidth
     await wait(50);
 
     const main = () => [...d.querySelectorAll('#steps li')].map((li) => `${li.querySelector('h3').textContent}: ${li.querySelector('.main')?.textContent ?? ''}`).join(' | ');
-    check('recipe page', main(), 'Mixing: 8 min | Bulk fermentation: 5 h 25 min at 70°F | Shape:  | Cold proof: 12 h at 38°F | Bake: 45 min at 450°F');
+    check('recipe page', main(), 'Feed levain:  | Mixing: 8 min | Bulk fermentation: 5 h 25 min at 70°F | Shape:  | Cold proof: 12 h at 38°F | Bake: 45 min at 450°F');
     check('names are not treated as HTML', q('#title').textContent, 'Country <b>Loaf</b>');
     check('notes are not treated as HTML', q('.notes').textContent, 'Fold <i>4</i> times');
     check('ingredient temperature', /85°F/.test(q('table').textContent));
@@ -109,7 +109,7 @@ const fits = (name) => check(`${name} fits 390px`, d.documentElement.scrollWidth
     type('[data-temp="steps.proof.warm.tempF"]', '76');
     q('#editor button[type=submit]').click();
     await wait(50);
-    check('edited page', main(), 'Autolyse: 30 min | Mixing: 8 min | Bulk fermentation: 5 h 25 min at 70°F | Cold bulk fermentation: 10 h at 38°F | Shape:  | Warm proof: 2 h 45 min at 70°F | Bake: 45 min at 450°F');
+    check('edited page', main(), 'Feed levain:  | Autolyse: 30 min | Mixing: 8 min | Bulk fermentation: 5 h 25 min at 70°F | Cold bulk fermentation: 10 h at 38°F | Shape:  | Warm proof: 2 h 45 min at 70°F | Bake: 45 min at 450°F');
 
     await go(`edit/${id}`);
     type('#recipeName', 'Changed');

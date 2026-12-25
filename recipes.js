@@ -28,6 +28,10 @@ function normalize(raw) {
     ingredients: (Array.isArray(raw?.ingredients) ? raw.ingredients : [])
       .map((i) => ({ name: str(i?.name), grams: num(i?.grams), tempF: num(i?.tempF) })),
     steps: {
+      levain: {
+        on: s.levain?.on === true, ...step(s.levain),
+        starter: num(s.levain?.starter), flour: num(s.levain?.flour), water: num(s.levain?.water),
+      },
       autolyse: { on: s.autolyse?.on === true, ...step(s.autolyse) },
       mix: step(s.mix),
       bulk: step(s.bulk),
@@ -46,7 +50,7 @@ function normalize(raw) {
 
 const blankRecipe = () => normalize({
   ingredients: ['Bread flour', 'Water', 'Starter', 'Salt'].map((name) => ({ name })),
-  steps: { coldBulk: { tempF: FRIDGE_F }, proof: { cold: { tempF: FRIDGE_F } } },
+  steps: { levain: { on: true }, coldBulk: { tempF: FRIDGE_F }, proof: { cold: { tempF: FRIDGE_F } } },
 });
 
 function loadList(key, clean) {
@@ -188,12 +192,15 @@ async function restore(file) {
 // ---- Recipe page ----
 
 // A step that ferments warm, converted to the current dough temperature.
+// Levain sits at room temperature, if that's been entered; dough has its own.
+const warmTemp = (step) => (step.key === 'levain' ? state.roomTemp ?? state.doughTemp : state.doughTemp);
+
 function converted(part) {
   const asWritten = timeAndTemp(part);
   const { minutes, tempF } = part;
   if (!minutes) return { main: asWritten };
   if (tempF === null) return { main: asWritten, sub: 'Add a temperature to this step to convert the time.' };
-  const yours = state.doughTemp;
+  const yours = warmTemp(part);
   if (!Number.isFinite(yours) || (yours === tempF && Ferment.K === 1)) return { main: asWritten };
   const r = Ferment.convert(minutes, tempF, yours);
   if (!r.minutes) return { main: asWritten, sub: `Not converted: no reliable estimate from ${tempText(tempF)} to ${tempText(yours)}.` };
@@ -206,12 +213,22 @@ function converted(part) {
   };
 }
 
+// "Mix 20 g starter, 50 g flour, 50 g water.", at the chosen scale, then the instructions.
+function levainNotes(recipe) {
+  const { levain } = recipe.steps;
+  const amounts = ['starter', 'flour', 'water'].filter((k) => levain[k])
+    .map((k) => `${grams(levain[k] * scaleOf(recipe))} ${k}`);
+  return [amounts.length ? `Mix ${amounts.join(', ')}.` : '', levain.notes].filter(Boolean).join('\n');
+}
+
 // The steps a recipe actually uses, in order. Warm steps depend on dough temperature.
-function recipeSteps({ steps: s }) {
+function recipeSteps(recipe) {
+  const s = recipe.steps;
   const { lidOff } = s.bake;
   const step = (key, title, part, notes, warm = false) =>
     ({ key, title, minutes: part.minutes, tempF: part.tempF, notes, warm });
   return [
+    s.levain.on && step('levain', 'Feed levain', s.levain, levainNotes(recipe), true),
     s.autolyse.on && step('autolyse', 'Autolyse', s.autolyse, s.autolyse.notes),
     step('mix', 'Mixing', s.mix, s.mix.notes),
     step('bulk', 'Bulk fermentation', s.bulk, s.bulk.notes, true),
@@ -259,7 +276,7 @@ function renderRecipe(id) {
           <button type="button" data-act="warmer" aria-label="Raise dough temperature">+</button>
         </div>
       </div>
-      <p class="hint">Bulk and warm proof times adjust to this. Other steps stay as written.</p>
+      <p class="hint">Bulk and warm proof times adjust to this. ${r.steps.levain.on ? 'The levain uses the room temperature set under Water temperature, or this if that\'s blank. ' : ''}Other steps stay as written.</p>
     </section>
     <ol id="steps" class="card"></ol>
     <button type="button" class="primary full" data-act="startBake" data-id="${r.id}">Start bake</button>
@@ -316,7 +333,7 @@ const timeAndTempFields = (path, title, tempLabel) => `
 // What a folded step shows, such as "4 h at 76°F".
 function stepSummary(key) {
   const s = draft.steps[key];
-  if (key === 'autolyse' && !s.on) return 'Off';
+  if ((key === 'autolyse' || key === 'levain') && !s.on) return 'Off';
   if (key === 'proof') return `${s.mode === 'warm' ? 'Warm' : 'Cold'} ${timeAndTemp({ ...s[s.mode], tempF: s[s.mode].minutes === null ? null : s[s.mode].tempF })}`.trim();
   if (key === 'bake' && s.lidOff.minutes) return timeAndTemp({ ...s, minutes: (s.minutes ?? 0) + s.lidOff.minutes });
   return (key === 'coldBulk' && s.minutes === null ? '' : timeAndTemp(s)) || 'Not set';
@@ -354,6 +371,14 @@ function renderEditor() {
       </fieldset>
 
       <h2>Steps</h2>
+      ${stepCard('levain', 'Feed levain', `
+        <label class="row"><span>Include feeding the levain</span><input type="checkbox" data-act="levain" ${s.levain.on ? 'checked' : ''}></label>
+        ${s.levain.on ? `
+          <div class="feed">${['starter', 'flour', 'water'].map((k) => `
+            <label><span class="label">${k[0].toUpperCase() + k.slice(1)}, g</span>
+            <input data-num="steps.levain.${k}" inputmode="decimal" aria-label="Levain ${k} grams" value="${s.levain[k] ?? ''}"></label>`).join('')}
+          </div>
+          ${stepFields('steps.levain', 'Levain', 'Levain temp')}` : ''}`)}
       ${stepCard('autolyse', 'Autolyse', `
         <label class="row"><span>Include an autolyse</span><input type="checkbox" data-act="autolyse" ${s.autolyse.on ? 'checked' : ''}></label>
         ${s.autolyse.on ? stepFields('steps.autolyse', 'Autolyse', 'Temperature') : ''}`)}
@@ -481,6 +506,7 @@ const actions = {
     draft.ingredients.splice(Number(b.dataset.n), 1);
     redrawEditor('[data-act=addIngredient]');
   },
+  levain(b) { draft.steps.levain.on = b.checked; redrawEditor('[data-act=levain]'); },
   autolyse(b) { draft.steps.autolyse.on = b.checked; redrawEditor('[data-act=autolyse]'); },
   addColdBulk() { draft.steps.coldBulk.on = true; redrawEditor('[data-time="steps.coldBulk"] input', 'coldBulk'); },
   removeColdBulk() { draft.steps.coldBulk.on = false; redrawEditor('[data-act=addColdBulk]'); },

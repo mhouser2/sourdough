@@ -164,3 +164,7 @@ input[type="datetime-local"] { width: 100%; min-width: 0; -webkit-appearance: no
 .rating { margin-top: 8px; }
 .rating button { flex: 1; }
 #recipesView > h2 { margin: 16px 0 8px; }
+
+/* Levain amounts */
+.feed { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 4px 0 12px; }
+.feed input { width: 100%; margin-top: 4px; }

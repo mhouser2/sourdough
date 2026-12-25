@@ -42,6 +42,7 @@ function setScale(r, factor, typedIn) {
   state.scales = { ...state.scales, [r.id]: factor };
   render(); // also remembers it
   $('ingredientTable').innerHTML = ingredientTable(r);
+  renderSteps(r); // the levain amounts scale too
   if (typedIn !== 'loaves') $('scaleLoaves').value = tidy(r.loaves * factor);
   if (typedIn !== 'weight') $('scaleWeight').value = String(Math.round(doughWeight(r) * factor));
 }
@@ -76,15 +77,15 @@ function showPlan(r) {
   const end = new Date($('readyBy').value).getTime();
   if (Number.isNaN(end)) { $('plan').innerHTML = ''; return; }
   const steps = recipeSteps(r);
-  const length = schedule(steps, 0, state.doughTemp).at(-1).end;
+  const length = schedule(steps, 0, warmTemp).at(-1).end;
   const start = end - length;
   const missing = steps.filter((s) => !s.minutes).map((s) => s.title.toLowerCase());
   $('plan').innerHTML = `
     ${start < Date.now()
       ? `<p class="planNote"><strong>Not enough time.</strong> Starting now, it would be out around ${about(Date.now() + length)}.</p>`
       : `<p class="planNote"><strong>Start ${about(start)}</strong></p>
-        <table>${schedule(steps, start, state.doughTemp).map((s) => `<tr><td>${s.title}</td><td>${about(s.start)}</td></tr>`).join('')}
+        <table>${schedule(steps, start, warmTemp).map((s) => `<tr><td>${s.title}</td><td>${about(s.start)}</td></tr>`).join('')}
         <tr><td>Out of the oven</td><td>${about(end)}</td></tr></table>`}
     ${missing.length ? `<p class="hint">Not counted, because the recipe gives no time: ${missing.join(', ')}.</p>` : ''}
-    <p class="hint">Uses your dough temperature above. Allow extra for preheating and cooling.</p>`;
+    <p class="hint">Uses the temperatures you set above. Allow extra for preheating and cooling.</p>`;
 }
